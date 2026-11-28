@@ -2891,3 +2891,20 @@ body.sk-reveal :is(
 .pf-modal.pf-menu-open .pf-up { opacity: .3; pointer-events: none; }
 .pf-modal.pf-menu-open .pf-dots { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .pf-menu { animation: none; } }
+
+/* Switch Account: password box with the show / hide eye */
+.sw-field { position: relative; width: 100%; }
+.sw-field .pf-input { padding-left: 52px; padding-right: 52px; }
+.sw-eye {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  width: 40px; height: 40px; padding: 0; margin: 0;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; background: transparent; color: #8a8a8a; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.sw-eye:hover, .sw-eye.on { color: #fff; }
+.sw-eye svg { width: 22px; height: 22px; display: block; }
+.sw-eye .eye-off { display: none; }
+.sw-eye.on .eye-open { display: none; }
+.sw-eye.on .eye-off { display: block; }
+.sw-eye:focus-visible { outline: 2px solid #00ff19; outline-offset: 2px; border-radius: 50%; }
