@@ -1372,7 +1372,7 @@ overlay.addEventListener('touchmove', e=>e.preventDefault(), {passive:false});
       note('Passkey changed.');
     } catch (ex) {
       console.error(ex);
-      err.textContent = 'Could not save. Check your connection and try again.';
+      err.textContent = (ex && ex.message === 'Passkey already used') ? 'That passkey is already used by another account. Try a different one.' : 'Could not save. Check your connection and try again.';
       open(passModal);                                  // bring the form back with the error
     } finally { btn.disabled = false; }
   });
@@ -1581,8 +1581,34 @@ overlay.addEventListener('touchmove', e=>e.preventDefault(), {passive:false});
     modal._pfTimer = setTimeout(() => { modal.style.display = 'none'; modal.classList.remove('pf-out'); }, CLOSE_MS);
   }
 
+  // "Switching Account" popup (fades in like the other modals)
+  const sw = $('switchingModal');
+  function showSwitching(text) {
+    if (!sw) return;
+    if ($('switchingText')) $('switchingText').textContent = text || '';
+    clearTimeout(sw._pfTimer);
+    sw.classList.remove('pf-out');
+    sw.style.display = 'flex';
+    sw.classList.remove('pf-in'); void sw.offsetWidth; sw.classList.add('pf-in');
+  }
+  function hideSwitching() {
+    if (!sw) return;
+    sw.style.display = 'none'; sw.classList.remove('pf-in', 'pf-out');
+  }
+
+  // eye: show / hide the typed password
+  const eye = $('switchEye');
+  function setEye(show) {
+    input.type = show ? 'text' : 'password';
+    if (eye) { eye.classList.toggle('on', show); eye.setAttribute('aria-pressed', String(show)); eye.setAttribute('aria-label', show ? 'Hide passkey' : 'Show passkey'); }
+  }
+  if (eye) {
+    eye.addEventListener('mousedown', e => e.preventDefault());               // keep focus in the box
+    eye.addEventListener('click', () => { setEye(input.type === 'password'); input.focus(); });
+  }
+
   function openSwitch() {
-    input.value = ''; err.textContent = ''; go.disabled = false;
+    input.value = ''; err.textContent = ''; go.disabled = false; setEye(false);
     open(); input.focus();
   }
 
@@ -1594,36 +1620,38 @@ overlay.addEventListener('touchmove', e=>e.preventDefault(), {passive:false});
 
   // Passkey = 8 characters, A-Z and 0-9
   input.addEventListener('input', () => {
-    input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
     err.textContent = '';
   });
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    const key = input.value.toUpperCase();
-    if (!key) { err.textContent = 'Enter the password.'; return; }
-    if (typeof accountsRef === 'undefined') { err.textContent = 'Could not connect. Try again.'; return; }
+    const key = input.value.trim();
+    if (!key) { err.textContent = 'Enter the passkey.'; return; }
+    if (typeof findAccountByLogin !== 'function') { err.textContent = 'Could not connect. Try again.'; return; }
 
     go.disabled = true; err.textContent = '';
     try {
       // find the User that has this passkey
-      const snap = await accountsRef.where('passkey', '==', key).limit(1).get();
-      if (snap.empty) {
-        err.textContent = 'No user found with that password.';
+      const found = await findAccountByLogin(key);
+      if (!found) {
+        err.textContent = 'Incorrect passkey.';
         go.disabled = false; return;
       }
-      const newId = snap.docs[0].id;
+      if (found.duplicate) {
+        err.textContent = 'More than one account uses this passkey. Type the 8-character Passkey of the account instead.';
+        go.disabled = false; return;
+      }
+      const newId = found.id;
       const currentId = (typeof getSessionUserId === 'function') ? getSessionUserId() : '';
       if (currentId && newId === currentId) {
         err.textContent = 'You are already logged in to this account.';
         go.disabled = false; return;
       }
 
-      // show "Switching account..." then log in as the new User
+      // password is correct -> "Switching Account" modal, then log in as the new User
       close();
-      const saving = $('pfSaving');
-      if ($('pfSavingText')) $('pfSavingText').textContent = 'Switching account...';
-      if (saving) saving.style.display = 'flex';
+      const nm = String((found.data && found.data.username) || '').trim();
+      showSwitching(nm ? 'Logging in as ' + nm : 'Logging in...');
       const started = Date.now();
 
       try { if (typeof stopPresence === 'function') await stopPresence(); } catch (x) {}          // old account -> offline
@@ -1634,7 +1662,7 @@ overlay.addEventListener('touchmove', e=>e.preventDefault(), {passive:false});
       window.location.reload();                                                                   // page loads as the new User
     } catch (ex) {
       console.error('Switch account failed:', ex);
-      const saving = $('pfSaving'); if (saving) saving.style.display = 'none';
+      hideSwitching();
       open();
       err.textContent = 'Could not check the password. Check your connection and try again.';
       go.disabled = false;
