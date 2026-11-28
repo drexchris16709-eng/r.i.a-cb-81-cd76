@@ -175,6 +175,46 @@ function isAccountOnline(account) {
 }
 
 /* =========================================================
+   SWITCH ACCOUNT (log in with a Passkey)
+   ========================================================= */
+// Finds the account that owns this passkey.
+// Resolves to { id, data } | null (not found) | { duplicate: true } (more than one account has it).
+async function findAccountByPasskey(key) {
+  key = String(key || "").toUpperCase();
+  if (!/^[A-Z0-9]{8}$/.test(key)) return null;
+  const snap = await accountsRef.where("passkey", "==", key).limit(2).get();
+  if (snap.empty) return null;
+  if (snap.size > 1) return { duplicate: true };
+  return { id: snap.docs[0].id, data: snap.docs[0].data() };
+}
+
+// Switch Account login: the typed password can be the account's Passkey (8 characters)
+// or its Password (what the user signed up with). Passkey is tried first.
+// Resolves to { id, data } | null | { duplicate: true }.
+async function findAccountByLogin(value) {
+  const v = String(value || "").trim();
+  if (!v) return null;
+  const up = v.toUpperCase();
+  const tries = [];
+  if (/^[A-Z0-9]{8}$/.test(up)) tries.push(["passkey", up]);
+  tries.push(["password", v]);
+  for (const [field, val] of tries) {
+    const snap = await accountsRef.where(field, "==", val).limit(2).get();
+    if (snap.empty) continue;
+    if (snap.size > 1) return { duplicate: true };
+    return { id: snap.docs[0].id, data: snap.docs[0].data() };
+  }
+  return null;
+}
+
+// Sets the saved Online Time back to 0 (allowed by the onlineTimeUpdate rule). Never throws.
+function resetOnlineTime(userId) {
+  if (!userId) return Promise.resolve();
+  return accountsRef.doc(String(userId).toUpperCase()).update({ onlineSeconds: 0 })
+    .catch(e => console.error("Could not reset the online time:", e));
+}
+
+/* =========================================================
    PROFILE EDITS (User Profile modal in the menu)
    Each one changes ONLY its own fields on accounts/<User ID>, which is
    exactly what the Firestore rules allow (usernameUpdate, passkeyChange,
@@ -194,10 +234,14 @@ function updateAccountUsername(userId, name) {
 }
 
 // Change the Passkey (8 characters, A-Z + 0-9, at least one letter and one number).
-function updateAccountPasskey(userId, key) {
+async function updateAccountPasskey(userId, key) {
   key = String(key || "").toUpperCase();
-  if (!isValidPasskey(key)) return Promise.reject(new Error("Invalid passkey"));
-  return accountsRef.doc(String(userId).toUpperCase()).update({ passkey: key });
+  if (!isValidPasskey(key)) throw new Error("Invalid passkey");
+  const id = String(userId).toUpperCase();
+  // Switch Account logs in by passkey, so no two accounts may share one.
+  const taken = await accountsRef.where("passkey", "==", key).limit(2).get();
+  if (taken.docs.some(d => d.id !== id)) throw new Error("Passkey already used");
+  return accountsRef.doc(id).update({ passkey: key });
 }
 
 // Change the profile photo (small image data URL made by the page).
